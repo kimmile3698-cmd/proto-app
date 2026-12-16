@@ -55,34 +55,42 @@ def get_news_text(queries):
     proto = "ht" + "tps://"
     host = ".".join(["news", "google", "com"])
     lines = []
+    seen_t = set()
     for q_raw in queries:
         q = urllib.parse.quote(q_raw)
         xml_txt = fetch_raw(f"{proto}{host}/rss/search?q={q}&hl=ko&gl=KR&ceid=KR:ko")
         try:
             root = ET.fromstring(xml_txt)
-            for item in root.findall(".//item")[:25]:
+            for item in root.findall(".//item")[:20]:
                 t = item.findtext("title") or ""
+                if t in seen_t:
+                    continue
+                seen_t.add(t)
                 d = re.sub(r"<[^>]+>", " ", item.findtext("description") or "")
                 lines.append(f"- {t} / {d[:150]}")
         except Exception:
             pass
-    return "\n".join(lines[:60])
+    return "\n".join(lines[:70])
 
 def fix_domestic_time(raw_dt):
-    # 00:00으로 잘못 들어온 경우 한국 프로스포츠 정규 시간(19:00)으로 자동 보정
     if not raw_dt or "T00:00" in raw_dt:
         d_part = raw_dt[:10] if raw_dt and len(raw_dt) >= 10 else today_str
         return f"{d_part}T19:00:00+09:00"
     if "+" not in raw_dt and "Z" not in raw_dt:
         return raw_dt + "+09:00"
     return raw_dt
-
 def get_domestic_korean(sport):
     q_map = {
         "football": [f"K리그 {md1}", f"K리그 {md2}"],
         "basketball": [f"프로농구 {md1}", f"KBL {md1}", f"WKBL {md1}", f"프로농구 {md2}", f"WKBL {md2}", "오늘 프로농구 경기일정"],
         "baseball": [f"프로야구 KBO {md1}", f"프로야구 KBO {md2}"],
-        "volleyball": [f"프로배구 {md1}", f"V리그 {md1}", f"프로배구 {md2}", f"V리그 {md2}", "오늘 프로배구 경기일정"]
+        "volleyball": [
+            f"프로배구 {md1}", f"프로배구 {md2}",
+            f"V-리그 {md1}", f"V-리그 {md2}",
+            "프로배구 오늘 경기일정", "여자배구 오늘 경기일정",
+            f"대한항공 현대캐피탈 삼성화재 KB손해보험 우리카드 한국전력 OK저축은행 {md1}",
+            f"흥국생명 현대건설 정관장 IBK기업은행 GS칼텍스 한국도로공사 페퍼저축은행 {md1}"
+        ]
     }
     labels = {
         "football": "한국 프로축구(K리그1, K리그2)",
@@ -99,7 +107,7 @@ def get_domestic_korean(sport):
         "주의사항:\n"
         "1. 경기 시간(rawDate)은 반드시 실제 경기 시각(한국 평일 프로농구·프로배구는 보통 19:00, 주말은 14:00 또는 16:00)으로 정확히 적고, 절대 00:00:00으로 적지 마세요.\n"
         "2. 뉴스에 해당 날짜 경기가 전혀 없으면 [] 만 출력하세요. 설명 없이 JSON만 출력하세요.\n"
-        f'형식: [{{"rawDate":"{today_str}T19:00:00+09:00","l":"KBL 남자농구","hName":"홈팀명","aName":"원정팀명","v":"경기장명"}}]\n'
+        f'형식: [{{"rawDate":"{today_str}T19:00:00+09:00","l":"V-리그 남자부","hName":"홈팀명","aName":"원정팀명","v":"경기장명"}}]\n'
         f"뉴스 목록:\n{news_blob}"
     )
     raw = ask_gemini(prompt)
@@ -209,4 +217,3 @@ for sp in ["football", "basketball", "baseball", "volleyball"]:
 
 with open("data.json", "w", encoding="utf-8") as f:
     json.dump(output, f, ensure_ascii=False, indent=2)
-
