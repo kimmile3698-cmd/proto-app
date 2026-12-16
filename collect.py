@@ -6,10 +6,10 @@ GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "")
 kst = datetime.timezone(datetime.timedelta(hours=9))
 now_kst = datetime.datetime.now(kst)
 today_str = now_kst.strftime("%Y-%m-%d")
-tmr_str = (now_kst + datetime.timedelta(days=1)).strftime("%Y-%m-%d")
+tmr_dt = now_kst + datetime.timedelta(days=1)
+tmr_str = tmr_dt.strftime("%Y-%m-%d")
 md1 = f"{now_kst.month}월 {now_kst.day}일"
-dt2 = now_kst + datetime.timedelta(days=1)
-md2 = f"{dt2.month}월 {dt2.day}일"
+md2 = f"{tmr_dt.month}월 {tmr_dt.day}일"
 
 ALLOW = {
     "football": set(map(int, "39,140,135,78,61,292,293,2,3,1,480,7".split(","))),
@@ -33,8 +33,7 @@ def fetch_raw(url, headers=None, data=None):
     try:
         with urllib.request.urlopen(req, timeout=25) as res:
             return res.read().decode("utf-8", errors="ignore")
-    except Exception as e:
-        print("FETCH_ERR:", url[:40], e)
+    except Exception:
         return ""
 
 def ask_gemini(prompt):
@@ -47,13 +46,9 @@ def ask_gemini(prompt):
     txt = fetch_raw(url, {"Content-Type": "application/json"}, data=json.dumps(payload).encode("utf-8"))
     try:
         res = json.loads(txt)
-        if "error" in res:
-            print("GEMINI_ERR:", res["error"].get("message", ""))
-            return ""
         parts = res["candidates"][0]["content"]["parts"]
         return "".join(p.get("text", "") for p in parts)
-    except Exception as e:
-        print("GEMINI_PARSE_ERR:", e, txt[:150])
+    except Exception:
         return ""
 
 def get_news_text(queries):
@@ -65,19 +60,29 @@ def get_news_text(queries):
         xml_txt = fetch_raw(f"{proto}{host}/rss/search?q={q}&hl=ko&gl=KR&ceid=KR:ko")
         try:
             root = ET.fromstring(xml_txt)
-            for item in root.findall(".//item")[:20]:
+            for item in root.findall(".//item")[:25]:
                 t = item.findtext("title") or ""
                 d = re.sub(r"<[^>]+>", " ", item.findtext("description") or "")
-                lines.append(f"- {t} / {d[:120]}")
+                lines.append(f"- {t} / {d[:150]}")
         except Exception:
             pass
-    return "\n".join(lines[:40])
+    return "\n".join(lines[:60])
+
+def fix_domestic_time(raw_dt):
+    # 00:00으로 잘못 들어온 경우 한국 프로스포츠 정규 시간(19:00)으로 자동 보정
+    if not raw_dt or "T00:00" in raw_dt:
+        d_part = raw_dt[:10] if raw_dt and len(raw_dt) >= 10 else today_str
+        return f"{d_part}T19:00:00+09:00"
+    if "+" not in raw_dt and "Z" not in raw_dt:
+        return raw_dt + "+09:00"
+    return raw_dt
+
 def get_domestic_korean(sport):
     q_map = {
         "football": [f"K리그 {md1}", f"K리그 {md2}"],
-        "basketball": [f"프로농구 KBL {md1}", f"프로농구 KBL {md2}", f"여자프로농구 WKBL {md1}", f"여자프로농구 WKBL {md2}"],
+        "basketball": [f"프로농구 {md1}", f"KBL {md1}", f"WKBL {md1}", f"프로농구 {md2}", f"WKBL {md2}", "오늘 프로농구 경기일정"],
         "baseball": [f"프로야구 KBO {md1}", f"프로야구 KBO {md2}"],
-        "volleyball": [f"프로배구 V리그 {md1}", f"프로배구 V리그 {md2}", f"배구 {md1} 남자부 여자부"]
+        "volleyball": [f"프로배구 {md1}", f"V리그 {md1}", f"프로배구 {md2}", f"V리그 {md2}", "오늘 프로배구 경기일정"]
     }
     labels = {
         "football": "한국 프로축구(K리그1, K리그2)",
@@ -89,10 +94,12 @@ def get_domestic_korean(sport):
     if not news_blob.strip():
         return []
     prompt = (
-        f"오늘은 {today_str}({md1}), 내일은 {tmr_str}({md2})입니다.\n"
-        f"아래 최신 한국 스포츠 뉴스 목록에서 {today_str} 또는 {tmr_str}에 실제로 열리는 {labels[sport]} 매치업(홈팀 vs 원정팀)을 모두 찾아 순수 JSON 배열로만 출력하세요.\n"
-        "뉴스에 해당 날짜 경기 매치업이 없으면 [] 만 출력하세요. 설명이나 코드블록 없이 JSON만 출력하세요.\n"
-        f'형식: [{{"rawDate":"{today_str}T19:00:00+09:00","l":"KBL 남자농구","hName":"서울 SK","aName":"원주 DB","v":"잠실학생체육관"}}]\n'
+        f"오늘은 {today_str}({md1}, 수요일), 내일은 {tmr_str}({md2}, 목요일)입니다.\n"
+        f"아래 최신 한국 스포츠 뉴스 목록을 꼼꼼히 읽고, {today_str} 또는 {tmr_str}에 실제로 열리는 {labels[sport]}의 **모든 경기 매치업(남자부·여자부 모두 포함)**을 빠짐없이 찾아 순수 JSON 배열로 출력하세요.\n"
+        "주의사항:\n"
+        "1. 경기 시간(rawDate)은 반드시 실제 경기 시각(한국 평일 프로농구·프로배구는 보통 19:00, 주말은 14:00 또는 16:00)으로 정확히 적고, 절대 00:00:00으로 적지 마세요.\n"
+        "2. 뉴스에 해당 날짜 경기가 전혀 없으면 [] 만 출력하세요. 설명 없이 JSON만 출력하세요.\n"
+        f'형식: [{{"rawDate":"{today_str}T19:00:00+09:00","l":"KBL 남자농구","hName":"홈팀명","aName":"원정팀명","v":"경기장명"}}]\n'
         f"뉴스 목록:\n{news_blob}"
     )
     raw = ask_gemini(prompt)
@@ -102,7 +109,16 @@ def get_domestic_korean(sport):
         return []
     try:
         arr = json.loads(cleaned[s:e+1])
-        return [x for x in arr if x.get("hName") and x.get("aName")]
+        valid = []
+        seen = set()
+        for x in arr:
+            hn, an = x.get("hName", "").strip(), x.get("aName", "").strip()
+            if not hn or not an or f"{hn}-{an}" in seen:
+                continue
+            seen.add(f"{hn}-{an}")
+            x["rawDate"] = fix_domestic_time(x.get("rawDate", ""))
+            valid.append(x)
+        return valid
     except Exception:
         return []
 
@@ -193,3 +209,4 @@ for sp in ["football", "basketball", "baseball", "volleyball"]:
 
 with open("data.json", "w", encoding="utf-8") as f:
     json.dump(output, f, ensure_ascii=False, indent=2)
+
