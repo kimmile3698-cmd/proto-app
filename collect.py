@@ -1,4 +1,4 @@
-import os, json, datetime, urllib.request
+import os, json, re, datetime, urllib.request
 
 SPORTS_KEY = os.environ.get("SPORTS_API_KEY", "")
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "")
@@ -22,11 +22,21 @@ ENDPOINTS = {
     "volleyball": ("v1.volleyball.api-sports.io", "/games")
 }
 
-def fetch_json(url, headers=None, data=None):
-    req = urllib.request.Request(url, data=data, headers=headers or {})
+def fetch_text(url, headers=None, data=None):
+    hdr = {"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15"}
+    if headers:
+        hdr.update(headers)
+    req = urllib.request.Request(url, data=data, headers=hdr)
     try:
         with urllib.request.urlopen(req, timeout=20) as res:
-            return json.loads(res.read().decode("utf-8"))
+            return res.read().decode("utf-8", errors="ignore")
+    except Exception:
+        return ""
+
+def fetch_json(url, headers=None, data=None):
+    txt = fetch_text(url, headers, data)
+    try:
+        return json.loads(txt) if txt else {}
     except Exception:
         return {}
 
@@ -43,18 +53,18 @@ def ask_gemini(prompt):
         return ""
 
 def get_domestic_sports(sport_kr):
-    cat_map = {
+    sec_map = {
         "football": ["kfootball"],
-        "basketball": ["kbasketball"],
-        "baseball": ["kbaseball"],
-        "volleyball": ["volleyball", "kvolleyball"]
+        "basketball": ["kbl", "wkbl"],
+        "baseball": ["kbo"],
+        "volleyball": ["kovo", "wkovo"]
     }
     nv_host = ".".join(["api-gw", "sports", "naver", "com"])
     results = []
     seen = set()
-    for cat in cat_map.get(sport_kr, []):
-        url = f"https://{nv_host}/schedule/games?fields=basic&upperCategoryId={cat}&fromDate={today_str}&toDate={tmr_str}"
-        data = fetch_json(url, {"User-Agent": "Mozilla/5.0"})
+    for sec in sec_map.get(sport_kr, []):
+        url = f"https://{nv_host}/schedule/games?fields=basic&upperCategoryId={sport_kr}&categoryId={sec}&fromDate={today_str}&toDate={tmr_str}"
+        data = fetch_json(url)
         for g in data.get("result", {}).get("games", []):
             gid = g.get("gameId", "")
             if gid in seen:
@@ -62,17 +72,20 @@ def get_domestic_sports(sport_kr):
             seen.add(gid)
             hn = g.get("homeTeamName", "")
             an = g.get("awayTeamName", "")
+            if not hn or not an:
+                continue
             gtime = g.get("gameDateTime", f"{today_str}T19:00:00+09:00")
             if "+" not in gtime and "Z" not in gtime:
                 gtime += "+09:00"
             results.append({
                 "rawDate": gtime,
-                "l": g.get("leagueName", "국내 프로리그"),
+                "l": g.get("categoryName", g.get("leagueName", "국내 프로리그")),
                 "hName": hn,
                 "aName": an,
                 "v": g.get("stadium", "국내 구장")
             })
     return results
+
 
 def get_overseas_sports(sport):
     if not SPORTS_KEY:
@@ -148,8 +161,9 @@ def enrich_with_ai(matches):
 output = {"updatedAt": now_kst.strftime("%Y-%m-%d %H:%M KST"), "sports": {}}
 for sp in ["football", "basketball", "baseball", "volleyball"]:
     merged = get_domestic_sports(sp) + get_overseas_sports(sp)
-    output["sports"][sp] = enrich_with_ai(merged[:15])
+    output["sports"][sp] = enrich_with_ai(merged[:20])
 
 with open("data.json", "w", encoding="utf-8") as f:
     json.dump(output, f, ensure_ascii=False, indent=2)
+
 
