@@ -43,27 +43,37 @@ def ask_gemini(prompt):
         return ""
 
 def get_domestic_sports(sport_kr):
-    cat_map = {"football": "kfootball", "basketball": "kbasketball", "baseball": "kbaseball", "volleyball": "kvolleyball"}
-    cat = cat_map.get(sport_kr, "")
+    cat_map = {
+        "football": ["kfootball"],
+        "basketball": ["kbasketball"],
+        "baseball": ["kbaseball"],
+        "volleyball": ["volleyball", "kvolleyball"]
+    }
     nv_host = ".".join(["api-gw", "sports", "naver", "com"])
-    url = f"https://{nv_host}/schedule/games?fields=basic&upperCategoryId={cat}&fromDate={today_str}&toDate={today_str}"
-    data = fetch_json(url, {"User-Agent": "Mozilla/5.0"})
-    games = data.get("result", {}).get("games", [])
     results = []
-    for g in games:
-        hn = g.get("homeTeamName", "")
-        an = g.get("awayTeamName", "")
-        gtime = g.get("gameDateTime", f"{today_str}T19:00:00+09:00")
-        if "+" not in gtime and "Z" not in gtime:
-            gtime += "+09:00"
-        results.append({
-            "rawDate": gtime,
-            "l": g.get("leagueName", "국내 프로리그"),
-            "hName": hn,
-            "aName": an,
-            "v": g.get("stadium", "국내 구장")
-        })
+    seen = set()
+    for cat in cat_map.get(sport_kr, []):
+        url = f"https://{nv_host}/schedule/games?fields=basic&upperCategoryId={cat}&fromDate={today_str}&toDate={tmr_str}"
+        data = fetch_json(url, {"User-Agent": "Mozilla/5.0"})
+        for g in data.get("result", {}).get("games", []):
+            gid = g.get("gameId", "")
+            if gid in seen:
+                continue
+            seen.add(gid)
+            hn = g.get("homeTeamName", "")
+            an = g.get("awayTeamName", "")
+            gtime = g.get("gameDateTime", f"{today_str}T19:00:00+09:00")
+            if "+" not in gtime and "Z" not in gtime:
+                gtime += "+09:00"
+            results.append({
+                "rawDate": gtime,
+                "l": g.get("leagueName", "국내 프로리그"),
+                "hName": hn,
+                "aName": an,
+                "v": g.get("stadium", "국내 구장")
+            })
     return results
+
 def get_overseas_sports(sport):
     if not SPORTS_KEY:
         return []
@@ -142,3 +152,4 @@ for sp in ["football", "basketball", "baseball", "volleyball"]:
 
 with open("data.json", "w", encoding="utf-8") as f:
     json.dump(output, f, ensure_ascii=False, indent=2)
+
