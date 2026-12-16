@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>프로토 AI 전력 분석기</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,"Malgun Gothic",sans-serif}
+body{background:#0b1120;color:#f8fafc;display:flex;justify-content:center;padding-bottom:75px}
+.app{width:100%;max-width:430px;background:#0f172a;min-height:100vh;box-shadow:0 0 30px rgba(0,0,0,.6)}
+header{position:sticky;top:0;z-index:20;background:#0f172a;border-bottom:1px solid #1e293b;padding:14px 16px}
+.row{display:flex;justify-content:space-between;align-items:center}
+.badge{font-size:11px;font-weight:700;padding:3px 8px;border-radius:6px;background:rgba(14,165,233,.15);color:#38bdf8;border:1px solid rgba(14,165,233,.3)}
+h1{font-size:17px;font-weight:800;margin-top:6px;color:#fff}
+.btn{background:#1e293b;color:#cbd5e1;border:1px solid #334155;padding:6px 10px;border-radius:8px;font-size:12px;cursor:pointer;font-weight:600}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;background:#151e32;padding:4px;border-radius:10px;margin-top:10px}
+.tab{border:none;background:transparent;color:#94a3b8;padding:7px 0;font-size:12px;font-weight:700;border-radius:8px;cursor:pointer}
+.tab.on{background:#0284c7;color:#fff}
+select{width:100%;margin-top:10px;background:#151e32;color:#e2e8f0;border:1px solid #334155;padding:8px 10px;border-radius:8px;font-size:12px}
+.msg{margin:12px 16px 0;padding:9px 12px;border-radius:8px;font-size:11px;background:rgba(14,165,233,.15);border:1px solid rgba(14,165,233,.3);color:#7dd3fc;display:none}
+.msg.err{background:rgba(244,63,94,.15);border-color:rgba(244,63,94,.3);color:#fda4af}
+main{padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.card{background:#151e32;border:1px solid #23304a;border-radius:16px;padding:14px}
+.m-grid{display:grid;grid-template-columns:1fr 70px 1fr;align-items:center;text-align:center;margin-top:10px}
+.logo{width:46px;height:46px;border-radius:50%;background:#1e293b;border:1px solid #334155;display:flex;align-items:center;justify-content:center;margin:0 auto 8px;font-weight:900;font-size:14px}
+.forms{display:flex;justify-content:center;gap:4px;margin-top:8px}
+.fb{width:17px;height:17px;border-radius:4px;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.fw{background:#10b981;color:#022c22}.fl{background:#f43f5e;color:#fff}.fd{background:#475569;color:#fff}
+.st{font-size:12px;font-weight:700;color:#e2e8f0;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}
+.h2h{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+.hi{font-size:10px;font-weight:700;padding:6px 2px;border-radius:6px;text-align:center;border:1px solid #334155;background:#1e293b}
+.hh{background:rgba(244,63,94,.18);border-color:rgba(244,63,94,.4);color:#fda4af}.ha{background:rgba(245,158,11,.18);border-color:rgba(245,158,11,.4);color:#fcd34d}
+.col2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.bdr{border-left:1px solid #23304a;padding-left:12px}
+.bar{height:7px;background:#1e293b;border-radius:99px;display:flex;overflow:hidden;gap:2px;margin:4px 0 10px}
+nav{position:fixed;bottom:0;width:100%;max-width:430px;background:#0f172a;border-top:1px solid #1e293b;display:grid;grid-template-columns:repeat(4,1fr);padding:8px 0;z-index:20}
+.nb{background:none;border:none;color:#94a3b8;font-size:10px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:50;display:none;align-items:center;justify-content:center;padding:16px}
+.modal.on{display:flex}
+.mbox{background:#151e32;border:1px solid #334155;border-radius:16px;width:100%;max-width:380px;padding:18px}
+.mbox input{width:100%;background:#0b1120;border:1px solid #334155;color:#fff;padding:9px;border-radius:8px;font-size:12px;margin:6px 0 12px}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="row">
+      <div><span id="l-badge" class="badge">프로토 분석</span><h1 id="m-title">로딩 중...</h1></div>
+      <button type="button" class="btn" id="btn-open">⚙️ API 설정</button>
+    </div>
+    <div class="tabs">
+      <button type="button" class="tab on" data-sp="football">⚽ 축구</button>
+      <button type="button" class="tab" data-sp="basketball">🏀 농구</button>
+      <button type="button" class="tab" data-sp="baseball">⚾ 야구</button>
+      <button type="button" class="tab" data-sp="volleyball">🏐 배구</button>
+    </div>
+    <select id="sel"></select>
+  </header>
+  <div id="msg" class="msg"></div>
+  <main>
+    <section class="card">
+      <div class="row" style="font-size:11px;color:#94a3b8"><span id="m-time"></span><span style="color:#34d399">● 경기 전 분석</span></div>
+      <div class="m-grid">
+        <div><div id="h-logo" class="logo" style="color:#fb7185">H</div><div id="h-name" style="font-size:14px;font-weight:700"></div><div id="h-form" class="forms"></div></div>
+        <div><div style="color:#64748b;font-weight:900">VS</div><div id="m-ven" style="font-size:10px;color:#94a3b8;margin-top:6px"></div></div>
+        <div><div id="a-logo" class="logo" style="color:#fbbf24">A</div><div id="a-name" style="font-size:14px;font-weight:700"></div><div id="a-form" class="forms"></div></div>
+      </div>
+    </section>
+    <section class="card">
+      <div class="st"><span>⇄ 상대 전적 (최근 5경기)</span><span id="h2h-s" style="color:#94a3b8;font-weight:500"></span></div>
+      <div id="h2h-g" class="h2h"></div>
+    </section>
+    <section class="card">
+      <div class="st"><span>✚ 주요 결장 및 선발 이슈</span></div>
+      <div class="col2"><div id="h-inj" style="font-size:11px"></div><div id="a-inj" class="bdr" style="font-size:11px"></div></div>
+    </section>
+    <section class="card">
+      <div class="st"><span>★ 주목할 선수</span></div>
+      <div class="col2"><div id="h-pl" style="font-size:11px"></div><div id="a-pl" class="bdr" style="font-size:11px"></div></div>
+    </section>
+    <section class="card"><div class="st"><span>📊 핵심 전력 지표</span></div><div id="st-box"></div></section>
+    <section class="card" style="border-color:rgba(14,165,233,.4)">
+      <div class="st"><span style="color:#38bdf8">✨ AI 핵심 이슈 요약</span><button type="button" class="btn" style="padding:3px 8px;font-size:10px" id="btn-ai">AI 재분석</button></div>
+      <ul id="ai-ul" style="list-style:none;display:flex;flex-direction:column;gap:8px;font-size:12px;color:#cbd5e1;line-height:1.45"></ul>
+    </section>
+  </main>
+  <nav>
+    <button type="button" class="nb" id="nav-sync"><span style="font-size:15px">🔄</span><span>동기화</span></button>
+    <button type="button" class="nb" id="nav-today"><span style="font-size:15px">📅</span><span>오늘경기</span></button>
+    <button type="button" class="nb" id="nav-ai"><span style="font-size:15px">🤖</span><span>AI요약</span></button>
+    <button type="button" class="nb" id="nav-key"><span style="font-size:15px">🔑</span><span>API키</span></button>
+  </nav>
+  <div id="modal" class="modal">
+    <div class="mbox">
+      <div class="row" style="margin-bottom:10px"><strong>🔑 API 키 설정</strong><button type="button" id="btn-close" style="background:none;border:none;color:#94a3b8;font-size:16px;cursor:pointer">✕</button></div>
+      <label style="font-size:11px;color:#cbd5e1">1. API-Sports 키</label>
+      <input id="sk" type="text" placeholder="API-Sports 키 입력">
+      <label style="font-size:11px;color:#cbd5e1">2. Google Gemini API 키</label>
+      <input id="gk" type="text" placeholder="AIzaSy... 키 입력">
+      <button type="button" id="btn-save" style="width:100%;background:#0284c7;color:#fff;border:none;padding:10px;border-radius:8px;font-weight:700;cursor:pointer">저장 및 실시간 불러오기</button>
+    </div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
