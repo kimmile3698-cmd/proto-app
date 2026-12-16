@@ -9,10 +9,10 @@ today_str = now_kst.strftime("%Y-%m-%d")
 tmr_str = (now_kst + datetime.timedelta(days=1)).strftime("%Y-%m-%d")
 
 ALLOW = {
-    "football":,
-    "basketball":,
-    "baseball":,
-    "volleyball": [116, 117, 189]
+    "football": set(int(x) for x in "39,140,135,78,61,292,293,2,3,1,480,7".split(",")),
+    "basketball": set(int(x) for x in "12,137,138,190".split(",")),
+    "baseball": set(int(x) for x in "5,1,52".split(",")),
+    "volleyball": set(int(x) for x in "116,117,189".split(","))
 }
 
 ENDPOINTS = {
