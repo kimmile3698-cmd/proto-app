@@ -6,6 +6,7 @@ function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!==und
 
 function getProtoStatus(rawDate){
   var start=new Date(rawDate).getTime(),now=Date.now();
+  if(isNaN(start))return{code:'OPEN',short:'[구매가능]',label:'🟢 구매 가능 (일정 확인)',color:'#34d399'};
   var closeTime=start-(10*60*1000),openTime=start-(72*60*60*1000);
   if(now>=closeTime)return{code:'CLOSED',short:'[마감]',label:'🔴 발매 마감 (10분 전 종료)',color:'#fb7185'};
   if(now<openTime){var h=Math.ceil((openTime-now)/3600000);return{code:'WAIT',short:'[발매예정]',label:'⏳ 발매 예정 (오픈 '+h+'시간 전)',color:'#fbbf24'};}
@@ -63,13 +64,17 @@ function renderSport(){
 
 async function loadData(){
   msg('🔄 최신 통합 스포츠 데이터를 불러오는 중...',0);
+  var base=window.location.href.split('?')[0].split('#')[0];
+  if(base.endsWith('index.html'))base=base.replace('index.html','');
+  if(!base.endsWith('/'))base+='/';
   try{
-    var r=await fetch('./data.json?t='+Date.now());
+    var r=await fetch(base+'data.json?t='+Date.now());
+    if(!r.ok)throw new Error('HTTP '+r.status);
     var j=await r.json();
     UPDATED=j.updatedAt||'';
     DB=j.sports||{};
     renderSport();
-  }catch(e){showEmpty('⏳ 데이터 수집 전입니다. GitHub Actions에서 워크플로우를 1회 실행해 주세요.');}
+  }catch(e){showEmpty('❌ 데이터 로드 오류('+e.message+'): 1분 뒤 [동기화] 버튼을 다시 눌러주세요.');}
 }
 
 document.getElementById('sel').onchange=function(){if(LIST[this.value])draw(LIST[this.value]);};
