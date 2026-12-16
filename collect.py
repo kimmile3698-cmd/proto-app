@@ -1,4 +1,4 @@
-import os, json, datetime, urllib.request, urllib.parse, xml.etree.ElementTree as ET
+import os, json, re, datetime, urllib.request, urllib.parse, xml.etree.ElementTree as ET
 
 SPORTS_KEY = os.environ.get("SPORTS_API_KEY", "")
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "")
@@ -7,9 +7,9 @@ kst = datetime.timezone(datetime.timedelta(hours=9))
 now_kst = datetime.datetime.now(kst)
 today_str = now_kst.strftime("%Y-%m-%d")
 tmr_str = (now_kst + datetime.timedelta(days=1)).strftime("%Y-%m-%d")
-md_today = f"{now_kst.month}월 {now_kst.day}일"
-tmr_dt = now_kst + datetime.timedelta(days=1)
-md_tmr = f"{tmr_dt.month}월 {tmr_dt.day}일"
+md1 = f"{now_kst.month}월 {now_kst.day}일"
+dt2 = now_kst + datetime.timedelta(days=1)
+md2 = f"{dt2.month}월 {dt2.day}일"
 
 ALLOW = {
     "football": set(map(int, "39,140,135,78,61,292,293,2,3,1,480,7".split(","))),
@@ -26,54 +26,58 @@ ENDPOINTS = {
 }
 
 def fetch_raw(url, headers=None, data=None):
-    hdr = {"User-Agent": "Mozilla/5.0"}
+    hdr = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
     if headers:
         hdr.update(headers)
     req = urllib.request.Request(url, data=data, headers=hdr)
     try:
         with urllib.request.urlopen(req, timeout=25) as res:
             return res.read().decode("utf-8", errors="ignore")
-    except Exception:
+    except Exception as e:
+        print("FETCH_ERR:", url[:40], e)
         return ""
 
-def ask_gemini(prompt, use_search=False):
+def ask_gemini(prompt):
     if not GEMINI_KEY:
         return ""
     proto = "ht" + "tps://"
     dm = ".".join(["generativelanguage", "google" + "apis", "com"])
     url = f"{proto}{dm}/v1beta/models/gemini-3.5-flash-lite:generateContent?key={GEMINI_KEY}"
     payload = {"contents": [{"parts": [{"text": prompt}]}]}
-    if use_search:
-        payload["tools"] = [{"googleSearch": {}}]
     txt = fetch_raw(url, {"Content-Type": "application/json"}, data=json.dumps(payload).encode("utf-8"))
     try:
         res = json.loads(txt)
+        if "error" in res:
+            print("GEMINI_ERR:", res["error"].get("message", ""))
+            return ""
         parts = res["candidates"][0]["content"]["parts"]
         return "".join(p.get("text", "") for p in parts)
-    except Exception:
+    except Exception as e:
+        print("GEMINI_PARSE_ERR:", e, txt[:150])
         return ""
 
-def get_news_headlines(query):
+def get_news_text(queries):
     proto = "ht" + "tps://"
     host = ".".join(["news", "google", "com"])
-    q = urllib.parse.quote(query)
-    xml_txt = fetch_raw(f"{proto}{host}/rss/search?q={q}&hl=ko&gl=KR&ceid=KR:ko")
-    titles = []
-    try:
-        root = ET.fromstring(xml_txt)
-        for item in root.findall(".//item")[:15]:
-            t = item.findtext("title")
-            if t:
-                titles.append(t)
-    except Exception:
-        pass
-    return "\n".join(titles)
+    lines = []
+    for q_raw in queries:
+        q = urllib.parse.quote(q_raw)
+        xml_txt = fetch_raw(f"{proto}{host}/rss/search?q={q}&hl=ko&gl=KR&ceid=KR:ko")
+        try:
+            root = ET.fromstring(xml_txt)
+            for item in root.findall(".//item")[:20]:
+                t = item.findtext("title") or ""
+                d = re.sub(r"<[^>]+>", " ", item.findtext("description") or "")
+                lines.append(f"- {t} / {d[:120]}")
+        except Exception:
+            pass
+    return "\n".join(lines[:40])
 def get_domestic_korean(sport):
-    queries = {
-        "football": f"K리그 일정 {md_today} OR {md_tmr}",
-        "basketball": f"프로농구 KBL WKBL 일정 {md_today} OR {md_tmr}",
-        "baseball": f"프로야구 KBO 일정 {md_today} OR {md_tmr}",
-        "volleyball": f"프로배구 V리그 일정 {md_today} OR {md_tmr}"
+    q_map = {
+        "football": [f"K리그 {md1}", f"K리그 {md2}"],
+        "basketball": [f"프로농구 KBL {md1}", f"프로농구 KBL {md2}", f"여자프로농구 WKBL {md1}", f"여자프로농구 WKBL {md2}"],
+        "baseball": [f"프로야구 KBO {md1}", f"프로야구 KBO {md2}"],
+        "volleyball": [f"프로배구 V리그 {md1}", f"프로배구 V리그 {md2}", f"배구 {md1} 남자부 여자부"]
     }
     labels = {
         "football": "한국 프로축구(K리그1, K리그2)",
@@ -81,15 +85,17 @@ def get_domestic_korean(sport):
         "baseball": "한국 프로야구(KBO)",
         "volleyball": "한국 프로배구(남자 V-리그, 여자 V-리그)"
     }
-    headlines = get_news_headlines(queries[sport])
+    news_blob = get_news_text(q_map[sport])
+    if not news_blob.strip():
+        return []
     prompt = (
-        f"오늘은 {today_str}({md_today}), 내일은 {tmr_str}({md_tmr})입니다.\n"
-        f"웹 검색과 아래 최신 한국 스포츠 뉴스 제목을 참고해 오늘과 내일 실제로 열리는 {labels[sport]} 경기 일정을 모두 찾아 순수 JSON 배열로만 출력하세요.\n"
-        "경기가 정말 없으면 [] 만 출력하세요. 설명이나 마크다운 없이 JSON만 출력하세요.\n"
+        f"오늘은 {today_str}({md1}), 내일은 {tmr_str}({md2})입니다.\n"
+        f"아래 최신 한국 스포츠 뉴스 목록에서 {today_str} 또는 {tmr_str}에 실제로 열리는 {labels[sport]} 매치업(홈팀 vs 원정팀)을 모두 찾아 순수 JSON 배열로만 출력하세요.\n"
+        "뉴스에 해당 날짜 경기 매치업이 없으면 [] 만 출력하세요. 설명이나 코드블록 없이 JSON만 출력하세요.\n"
         f'형식: [{{"rawDate":"{today_str}T19:00:00+09:00","l":"KBL 남자농구","hName":"서울 SK","aName":"원주 DB","v":"잠실학생체육관"}}]\n'
-        f"참고 뉴스:\n{headlines}"
+        f"뉴스 목록:\n{news_blob}"
     )
-    raw = ask_gemini(prompt, use_search=True)
+    raw = ask_gemini(prompt)
     cleaned = raw.replace("```json", "").replace("```", "").strip()
     s, e = cleaned.find("["), cleaned.rfind("]")
     if s == -1 or e == -1:
@@ -131,11 +137,11 @@ def get_overseas_sports(sport):
 def enrich_batch(batch):
     summary_input = "\n".join([f"{i}|{m['l']}|{m['hName']}|{m['aName']}|{m['v']}" for i, m in enumerate(batch)])
     prompt = (
-        "한국 프로토 분석가로서 아래 경기 목록을 한국 공식 중계 표기로 한글 번역하고 최신 시즌 전력·부상·핵심선수를 반영해 순수 JSON 배열로만 출력하세요.\n"
+        "한국 프로토 분석가로서 아래 경기 목록을 한국 공식 중계 표기로 한글 번역하고 팀 전력·이슈를 반영해 순수 JSON 배열로만 출력하세요.\n"
         '형식: [{"idx":0,"l":"한글리그","hn":"한글홈팀","an":"한글원정팀","v":"한글구장","hf":["승","패","승","무","승"],"af":["승","승","패","승","패"],"hs":"3승 2패","h2":[{"t":"홈승 2:1","w":"h"}],"hi":"홈 결장/선발","ai":"원정 결장/선발","hp":"홈 핵심선수","ap":"원정 핵심선수","st":[["평균득점","1.8","1.5",55,45],["최근승률","60%","50%",55,45],["평균실점","1.0","1.2",45,55]],"sm":["이슈1","이슈2","이슈3"]}]\n'
         "목록:\n" + summary_input
     )
-    raw_ai = ask_gemini(prompt, use_search=True)
+    raw_ai = ask_gemini(prompt)
     cleaned = raw_ai.replace("```json", "").replace("```", "").strip()
     s, e = cleaned.find("["), cleaned.rfind("]")
     ai_map = {}
